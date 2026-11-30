@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-from __future__ import annotations
 """=============================================================================
 SMART ERROR DETECTION SYSTEM (SEDS) 2.0 - ALL-IN-ONE STANDALONE EDITION
 Tagline: Detect. Fix. Run. Automatically.
