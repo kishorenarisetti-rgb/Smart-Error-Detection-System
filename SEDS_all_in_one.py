@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from __future__ import annotations
 """=============================================================================
 SMART ERROR DETECTION SYSTEM (SEDS) 2.0 - ALL-IN-ONE STANDALONE EDITION
 Tagline: Detect. Fix. Run. Automatically.
@@ -39,11 +40,19 @@ import sqlite3
 import subprocess
 import sys
 import base64
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
+try:
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import pandas as pd
+    HAS_ANALYTICS_LIBS = True
+except ImportError:
+    matplotlib = None
+    plt = None
+    np = None
+    pd = None
+    HAS_ANALYTICS_LIBS = False
 import tempfile
 import time
 import token
@@ -1860,12 +1869,23 @@ CATEGORY_MAP = {
 }
 
 
+FALLBACK_CHART = (
+    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MDAiIG"
+    "hlaWdodD0iMzIwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMWUxZTFlIi8+PHRleHQgeD0i"
+    "NTAlIiB5PSI1MCUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiM5NGEz"
+    "YjgiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjE0Ij5DaGFydCBnZW5lcmF0aW9uIGluaXRpYWxpemlu"
+    "Zy4uLjwvdGV4dD48L3N2Zz4="
+)
+
+
 class AnalyticsEngine:
     """Computes error analytics using Pandas & NumPy, and generates charts using Matplotlib."""
 
     @staticmethod
-    def _style_axis(fig: plt.Figure, ax: plt.Axes, title: str) -> None:
+    def _style_axis(fig: Any, ax: Any, title: str) -> None:
         """Apply modern VS Code dark theme styling to Matplotlib axes."""
+        if fig is None or ax is None:
+            return
         fig.patch.set_facecolor("#1e1e1e")
         ax.set_facecolor("#181818")
         ax.set_title(title, color="#ffffff", fontsize=11, fontweight="bold", pad=12)
@@ -1876,8 +1896,10 @@ class AnalyticsEngine:
         ax.grid(True, linestyle="--", alpha=0.15, color="#ffffff")
 
     @staticmethod
-    def _fig_to_base64(fig: plt.Figure) -> str:
+    def _fig_to_base64(fig: Any) -> str:
         """Export Matplotlib figure to base64-encoded PNG data URL."""
+        if fig is None or not HAS_ANALYTICS_LIBS or plt is None:
+            return FALLBACK_CHART
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=110, bbox_inches="tight", facecolor=fig.get_facecolor(), edgecolor="none")
         plt.close(fig)
@@ -1888,6 +1910,8 @@ class AnalyticsEngine:
     @classmethod
     def _create_empty_chart(cls, title: str, message: str = "No error records recorded yet.\nRun Python code in editor to generate analytics.") -> str:
         """Create an empty placeholder chart with dark theme."""
+        if not HAS_ANALYTICS_LIBS or plt is None:
+            return FALLBACK_CHART
         fig, ax = plt.subplots(figsize=(6, 3.2))
         cls._style_axis(fig, ax, title)
         ax.text(0.5, 0.5, message, ha="center", va="center", color="#94a3b8", fontsize=10, linespacing=1.6)
@@ -2079,6 +2103,45 @@ class AnalyticsEngine:
     @classmethod
     def generate_analytics_report(cls) -> Dict[str, Any]:
         """Aggregate data with Pandas, compute metrics with NumPy, and render Matplotlib charts."""
+        if not HAS_ANALYTICS_LIBS or pd is None:
+            with Database.get_connection() as conn:
+                cur = conn.cursor()
+                try:
+                    cur.execute("SELECT COUNT(*) FROM sessions")
+                    total_sessions = cur.fetchone()[0]
+                except Exception:
+                    total_sessions = 0
+                try:
+                    cur.execute("SELECT COUNT(*) FROM error_history")
+                    total_errors = cur.fetchone()[0]
+                except Exception:
+                    total_errors = 0
+                try:
+                    cur.execute("SELECT COUNT(*) FROM error_history WHERE fixed_successfully = 1")
+                    fixed_errors = cur.fetchone()[0]
+                except Exception:
+                    fixed_errors = 0
+            unresolved = total_errors - fixed_errors
+            fix_rate = round((fixed_errors / total_errors) * 100, 1) if total_errors > 0 else 0.0
+            return {
+                "metrics": {
+                    "total_sessions": total_sessions,
+                    "total_errors": total_errors,
+                    "fixed_errors": fixed_errors,
+                    "unresolved_errors": unresolved,
+                    "fix_rate_percent": fix_rate,
+                    "avg_errors_per_session": round(total_errors / max(1, total_sessions), 2),
+                },
+                "charts": {
+                    "by_type": FALLBACK_CHART,
+                    "fixed_vs_unresolved": FALLBACK_CHART,
+                    "timeline": FALLBACK_CHART,
+                    "categories": FALLBACK_CHART,
+                },
+                "top_errors": [],
+                "top_categories": [],
+            }
+
         with Database.get_connection() as conn:
             try:
                 df_errors = pd.read_sql_query("SELECT * FROM error_history", conn)
